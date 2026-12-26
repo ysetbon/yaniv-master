@@ -171,7 +171,7 @@ export function Game() {
       } catch {
         // Storage can be blocked (private mode): tips simply start hidden.
       }
-      const wanted = gameById(new URLSearchParams(window.location.search).get("game"));
+      const wanted = gameById(new URLSearchParams(window.location.search).get("game") ?? process.env.NEXT_PUBLIC_GAME ?? null);
       setRules(wanted.hand, wanted.yanivAt);
       setGame(wanted.id);
       const suffix = rulesSuffix() + wanted.net;
@@ -402,9 +402,9 @@ export function Game() {
               Yaniv <span className="text-[#f2c75c]">יניב</span>
             </h1>
             <p className="mt-1 hidden text-sm text-[#e7d7b8]/75 desk:block">
-              {gameById(game).net
+              {gameById(game).made === "by hand"
                 ? "You against a neural net whose weights were written by hand, not trained."
-                : "You against a neural net that learned the game."}{" "}
+                : "You against a neural net that taught itself by playing millions of rounds against itself."}{" "}
               {rulesSuffix() ? `Small game: ${HAND_SIZE} cards, Yaniv at ${YANIV_LIMIT}.` : null}
             </p>
           </div>
@@ -426,7 +426,7 @@ export function Game() {
               {showTips ? <Eye aria-hidden="true" className="size-4" /> : <EyeOff aria-hidden="true" className="size-4" />}
               <span className="narrow:hidden short:slim:hidden squat:hidden">Tips</span>
             </button>
-            <InfoButton log={log} report={report} handmade={Boolean(gameById(game).net)} />
+            <InfoButton log={log} report={report} made={gameById(game).made} />
             <Button
               variant="outline"
               aria-label="New match"
@@ -641,7 +641,7 @@ export function Game() {
         {/* On a phone these live behind the Log button instead, so the table fits the screen. */}
         <aside className="hidden flex-col gap-3 desk:flex">
           <RoundLog log={log} />
-          <Dossier report={report} handmade={Boolean(gameById(game).net)} />
+          <Dossier report={report} made={gameById(game).made} />
         </aside>
       </div>
 
@@ -919,7 +919,7 @@ function MatchSheet({ scores, onRestart }: { scores: [number, number]; onRestart
   );
 }
 
-function DossierBody({ report, handmade = false }: { report: Report | null; handmade?: boolean }) {
+function DossierBody({ report, made }: { report: Report | null; made?: string }) {
   return report ? (
     <div className="space-y-3 text-sm leading-relaxed text-[#f6edd9]/90">
       {report.config?.copy_from && !report.self_play_iterations ? (
@@ -981,28 +981,33 @@ function DossierBody({ report, handmade = false }: { report: Report | null; hand
           : `The network is ${report.layers.join(" → ")}.`} {report.seconds ? `The training run took ${Math.round(report.seconds / 60)} minutes.` : ""}
       </p>
     </div>
-  ) : handmade ? (
+  ) : made === "by hand" ? (
     <p className="text-sm text-[#f6edd9]/80">
       This net was not trained: every weight was written by hand, unit by unit, from what each unit should detect.
+    </p>
+  ) : made === "by self-play" ? (
+    <p className="text-sm text-[#f6edd9]/80">
+      This net first copied some moves of the hand-written net, then learned by playing millions of rounds against
+      itself. It remembers what you threw and drew, and it plays to win the match, not only the round.
     </p>
   ) : (
     <p className="text-sm text-[#f6edd9]/80">The training notes are not in this build.</p>
   );
 }
 
-function Dossier({ report, handmade = false }: { report: Report | null; handmade?: boolean }) {
+function Dossier({ report, made }: { report: Report | null; made?: string }) {
   return (
     <div className="rounded-2xl border border-[#f2c75c]/15 bg-[#1a140f]/80 p-4">
       <p className="text-xs font-semibold tracking-[0.18em] text-[#f2c75c] uppercase">How it learned</p>
       <div className="mt-3">
-        <DossierBody report={report} handmade={handmade} />
+        <DossierBody report={report} made={made} />
       </div>
     </div>
   );
 }
 
 /** Phones only: the round log and the training notes, in a sheet that slides up over the table. */
-function InfoButton({ log, report, handmade }: { log: LogLine[]; report: Report | null; handmade: boolean }) {
+function InfoButton({ log, report, made }: { log: LogLine[]; report: Report | null; made: string }) {
   return (
     <Sheet>
       <SheetTrigger
@@ -1019,7 +1024,7 @@ function InfoButton({ log, report, handmade }: { log: LogLine[]; report: Report 
         </SheetHeader>
         <div className="space-y-4 px-4">
           <RoundLog log={log} />
-          <Dossier report={report} handmade={handmade} />
+          <Dossier report={report} made={made} />
         </div>
       </SheetContent>
     </Sheet>

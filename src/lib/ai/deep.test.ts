@@ -1,11 +1,11 @@
 /**
  * Replays rounds from the C++ trainer through the page's rules: same legal moves, inputs, scores and results.
- *   training/deep/build/eval --dump 12 NET.ydn > src/lib/ai/deep.fixtures.jsonl      (with the net the page plays)
+ *   training/deep/build/eval --dump 12 NET.ydn > src/lib/ai/deep.fixtures.jsonl      (with that model file's net)
  *   npx tsx src/lib/ai/deep.test.ts
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { type State, GAMES, applyAction, makeView, maskOf, resolveShowdown } from "../yaniv/engine";
+import { type State, applyAction, makeView, maskOf, resolveShowdown } from "../yaniv/engine";
 import { deepActionId, deepFeatures, rankDeep } from "./deep";
 import { netFromJson } from "./net";
 
@@ -21,7 +21,7 @@ interface Round {
 }
 
 const fixture = new URL(process.argv[2] ?? "./deep.fixtures.jsonl", import.meta.url);
-const model = process.argv[3] ?? `public/model/yaniv-net${GAMES[0].net}.json`;
+const model = process.argv[3] ?? "public/model/yaniv-net-deep.json";
 const net = netFromJson(JSON.parse(readFileSync(model, "utf8")));
 assert.ok(net.kind === "deep", `${model} is not a self-play net`);
 

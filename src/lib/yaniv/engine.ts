@@ -26,16 +26,24 @@ export const SUIT_NAMES = ["clubs", "diamonds", "hearts", "spades"] as const;
 export const POINTS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 10, 10];
 
 /**
- * The game the page plays: the real game (5 cards each, Yaniv at 7 or less) against the latest net, team
- * fable's contest net, written by hand (training/yaniv/contest_fable.py, results/contest-fable.md). The other
- * nets stay in public/model for the training tools; the page offers only this one.
+ * The game the page plays: the real game (5 cards each, Yaniv at 7 or less) against team fable's contest net,
+ * written by hand (training/yaniv/contest_fable.py, results/contest-fable.md). /?game=deep seats the self-play
+ * net (training/deep) instead. The other nets stay in public/model for the training tools.
  */
-export const GAMES = [
-  { id: "standard", hand: 5, yanivAt: 7, net: "-contest-fable", label: "Standard" },
-] as const;
-export type GameRules = (typeof GAMES)[number];
+export interface GameRules {
+  id: string;
+  hand: number;
+  yanivAt: number;
+  net: string;
+  label: string;
+  made: "by hand" | "by self-play";
+}
+export const GAMES: readonly GameRules[] = [
+  { id: "standard", hand: 5, yanivAt: 7, net: "-contest-fable", label: "Standard", made: "by hand" },
+  { id: "deep", hand: 5, yanivAt: 7, net: "-deep", label: "Self-play net", made: "by self-play" },
+];
 
-/** The game the page plays, whatever /?game= says. */
+/** The game /?game= names, else the standard one. */
 export function gameById(id: string | null): GameRules {
   return GAMES.find((game) => game.id === id) ?? GAMES[0];
 }
