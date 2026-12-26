@@ -6,6 +6,7 @@
 //   train --out runs/deep/a --minutes 30                       learn from scratch by self-play
 //   train --out ... --start runs/deep/a                        go on from saved nets
 //   train --out ... --against runs/deep/a/net.ydn@1            learn only to beat one fixed player (how beatable is it?)
+//   train --out ... --teacher fable --teach-minutes 8          copy some of that player's moves at first
 //   train --out ... --pool 0.2 --mix fable                     a share of games against older selves and other players
 #include <omp.h>
 #include <sys/stat.h>
@@ -66,6 +67,7 @@ struct Step {
   int16_t act;
   int8_t who, mode;  // mode: 0 self-play, 1 the learner in a game with a fixed player, 2 the fixed player
   float logp, value;
+  int16_t teach = -1;
 };
 struct Batch {  // finished rounds, ready to learn from
   Rows x;
@@ -74,6 +76,7 @@ struct Batch {  // finished rounds, ready to learn from
   std::vector<int16_t> act;
   std::vector<float> logp, adv, ret, value;
   std::vector<int8_t> mode;
+  std::vector<int16_t> teach;  // the teacher's move, -1 if it was not asked
   long rounds = 0, plies = 0, calls = 0, caught = 0;
   double seen_wins = 0, seen_n = 0;
   void clear() { *this = Batch(); }
@@ -96,16 +99,27 @@ struct Actor {  // one thread's games
   Rows x;
   Pass pp, pv;
   std::vector<std::unique_ptr<Player>> rivals;
+  std::unique_ptr<Player> teacher;
 };
 
 struct Options {
-  std::string out = "runs/deep/run", start, against, mix, old;
-  double minutes = 10, pool = 0;
+  std::string out = "runs/deep/run", start, against, mix, old, teacher;
+  double minutes = 10, pool = 0, teach_minutes = 8;
   int threads = 4, games = 256, batch = 200000, mini = 8192, epochs = 2, width = 256, depth = 2, judge = 256;
-  float lr = 5e-4f, lr_end = 5e-5f, ent = 0.02f, ent_end = 0.002f, lambda = 0.95f, clip = 0.2f, scale = 5;
+  float lr = 5e-4f, lr_end = 5e-5f, ent = 0.02f, ent_end = 0.002f, floor = 0.02f, floor_end = 0.001f, teach = 0.5f, teach_share = 0.2f, lambda = 0.95f, clip = 0.2f, scale = 5;
   int eval_every = 60, eval_matches = 4000;
   uint64_t seed = 1;
 };
+
+// A net from before some inputs were added: old inputs keep their weights, new ones start at zero.
+// New public inputs go right after the old public ones, new judge-only inputs at the end.
+void grow(Net& net, int old_public, int inputs) {
+  if (net.d[0] == inputs) return;
+  int m = pad16(net.d[1]);
+  Buf w((size_t)inputs * m);
+  for (int i = 0; i < net.d[0]; i++) std::memcpy(w.p + (size_t)(i < old_public ? i : i + FEATURES - old_public) * m, net.w[0].p + (size_t)i * m, m * 4);
+  net.w[0] = w, net.d[0] = inputs;
+}
 
 int main(int argc, char** argv) {
   Options o;
@@ -114,10 +128,11 @@ int main(int argc, char** argv) {
   for (int i = 1; i + 1 < argc; i += 2) kv[argv[i]] = argv[i + 1];
   auto S = [&](const char* k, std::string& v) { if (kv.count(k)) v = kv[k], kv.erase(k); };
   auto D = [&](const char* k, auto& v) { if (kv.count(k)) v = std::stod(kv[k]), kv.erase(k); };
-  S("--out", o.out), S("--start", o.start), S("--against", o.against), S("--mix", o.mix);
+  S("--out", o.out), S("--start", o.start), S("--against", o.against), S("--mix", o.mix), S("--teacher", o.teacher);
   D("--minutes", o.minutes), D("--pool", o.pool), D("--threads", o.threads), D("--games", o.games), D("--batch", o.batch);
   D("--mini", o.mini), D("--epochs", o.epochs), D("--width", o.width), D("--depth", o.depth), D("--judge", o.judge);
   D("--lr", o.lr), D("--lr-end", o.lr_end), D("--ent", o.ent), D("--ent-end", o.ent_end), D("--lambda", o.lambda);
+  D("--floor", o.floor), D("--floor-end", o.floor_end), D("--teach", o.teach), D("--teach-share", o.teach_share), D("--teach-minutes", o.teach_minutes);
   D("--clip", o.clip), D("--eval-every", o.eval_every), D("--eval-matches", o.eval_matches), D("--seed", o.seed);
   if (!kv.empty()) { std::fprintf(stderr, "unknown option %s\n", kv.begin()->first.c_str()); return 1; }
   for (size_t i = 1; i <= o.out.size(); i++) if (i == o.out.size() || o.out[i] == '/') mkdir(o.out.substr(0, i).c_str(), 0755);
@@ -128,7 +143,10 @@ int main(int argc, char** argv) {
   auto win = std::make_unique<WinTable>();
   if (!o.start.empty()) {
     if (!pi.load(o.start + "/net.ydn")) { std::fprintf(stderr, "no net in %s\n", o.start.c_str()); return 1; }
-    vf.load(o.start + "/judge.ydn"), win->net.load(o.start + "/win.ydn");
+    vf.load(o.start + "/judge.ydn");
+    int old_public = pi.d[0];
+    grow(pi, old_public, FEATURES), grow(vf, old_public, JUDGE_FEATURES);
+    win->net.load(o.start + "/win.ydn");
     win->learn(0);
   }
   Net avg = pi;
@@ -163,6 +181,7 @@ int main(int argc, char** argv) {
     actors[w].rng = Rng(o.seed * 7919 + w);
     actors[w].t.resize(o.games);
     for (auto& f : fixed) actors[w].rivals.push_back(f->copy());
+    if (!o.teacher.empty()) actors[w].teacher = make_player(o.teacher, o.old);
     for (auto& t : actors[w].t) deal_table(t, actors[w].rng, true);
   }
 
@@ -190,8 +209,8 @@ int main(int argc, char** argv) {
       save();
       DeepPlayer me(std::make_shared<Net>(avg), 0);
       Tally t = duel(me, *fable, last ? o.eval_matches * 4 : o.eval_matches, o.threads, 4242 + it);
-      std::snprintf(line, sizeof line, "== %5.1f min  %6.1fM moves  %5.2fM rounds | matches vs %s %.1f%% +-%.1f | points a round %+.2f | calls %.2f v %.2f caught %.0f%% v %.0f%%",
-                    secs() / 60, total / 1e6, total_rounds / 1e6, o.against.empty() ? "fable" : o.against.c_str(), 100 * t.rate(), 100 * t.err(), t.margin / t.rounds,
+      std::snprintf(line, sizeof line, "== %5.1f min  %6.1fM moves  %5.2fM rounds | matches vs %s %.1f%% +-%.1f | points a round %+.2f | cuts a match %.2f v %.2f | calls %.2f v %.2f caught %.0f%% v %.0f%%",
+                    secs() / 60, total / 1e6, total_rounds / 1e6, o.against.empty() ? "fable" : o.against.c_str(), 100 * t.rate(), 100 * t.err(), t.margin / t.rounds, (double)t.cuts[0] / t.matches, (double)t.cuts[1] / t.matches,
                     (double)t.calls[0] / t.rounds, (double)t.calls[1] / t.rounds, 100.0 * t.caught[0] / std::max(1L, t.calls[0]), 100.0 * t.caught[1] / std::max(1L, t.calls[1]));
       say(line);
       if (last) break;
@@ -210,7 +229,9 @@ int main(int argc, char** argv) {
       eval_time += secs() - e0;
       next_eval = secs() + o.eval_every;
     }
-    float left = 1 - (float)done, lr = o.lr_end + (o.lr - o.lr_end) * left, ent = o.ent_end * std::pow(o.ent / o.ent_end, left);
+    float left = 1 - (float)done, lr = o.lr_end + (o.lr - o.lr_end) * left, ent = o.ent_end * std::pow(o.ent / o.ent_end, left),
+          low = o.floor > 0 ? o.floor_end * std::pow(o.floor / o.floor_end, left) : 0,
+          teach = o.teacher.empty() ? 0 : o.teach * std::max(0.f, 1 - (float)(secs() / 60 / o.teach_minutes));
 
     // ---- play ----
     double p0 = secs();
@@ -233,7 +254,7 @@ int main(int argc, char** argv) {
           A.x.add(f, k, pub);
           int16_t la[64];
           int n = legal(t.s, la);
-          t.steps.push_back({(int)t.feat.size(), k, pub, (int)t.legal.size(), n, 0, (int8_t)me, (int8_t)mode, 0, 0});
+          t.steps.push_back({(int)t.feat.size(), k, pub, (int)t.legal.size(), n, 0, (int8_t)me, (int8_t)mode, 0, 0, -1});
           t.feat.insert(t.feat.end(), f, f + k), t.legal.insert(t.legal.end(), la, la + n);
         }
         int N = (int)A.t.size();
@@ -262,6 +283,13 @@ int main(int argc, char** argv) {
           A.rivals[r]->act(q.data(), (int)q.size(), pick.data(), A.rng);
           for (size_t j = 0; j < q.size(); j++) A.t[who[j]].steps.back().act = pick[j];
         }
+        if (teach > 0) {
+          q.clear(), who.clear();
+          for (int i = 0; i < N; i++) if (A.t[i].steps.back().mode != 2 && A.rng.unit() < o.teach_share) q.push_back(&A.t[i].s), who.push_back(i);
+          pick.resize(q.size());
+          if (!q.empty()) A.teacher->act(q.data(), (int)q.size(), pick.data(), A.rng);
+          for (size_t j = 0; j < q.size(); j++) A.t[who[j]].steps.back().teach = pick[j];
+        }
         for (auto& t : A.t) {
           int a0 = t.s.score[0], b0 = t.s.score[1];
           step(t.s, t.steps.back().act);
@@ -287,7 +315,7 @@ int main(int argc, char** argv) {
             B.legal.insert(B.legal.end(), &t.legal[st.legal], &t.legal[st.legal] + st.legal_n);
             B.lat.push_back((int)B.legal.size());
             B.act.push_back(st.act), B.logp.push_back(st.logp), B.adv.push_back(ad[i]), B.ret.push_back(ad[i] + st.value);
-            B.value.push_back(st.value), B.mode.push_back(st.mode);
+            B.value.push_back(st.value), B.mode.push_back(st.mode), B.teach.push_back(st.teach);
           }
           deal_table(t, A.rng, false);
         }
@@ -323,9 +351,9 @@ int main(int argc, char** argv) {
     std::vector<std::vector<int>> idx(o.threads);
     int piece = o.mini / o.threads, rows = 1 << 30;
     for (int w = 0; w < o.threads; w++) rows = std::min(rows, actors[w].out.x.n());
-    double H = 0, KL = 0, clipped = 0, cnt = 0;
+    double H = 0, KL = 0, clipped = 0, cnt = 0, copied = 0, asked = 0;
     for (int ep = 0; ep < o.epochs; ep++) {
-#pragma omp parallel reduction(+ : H, KL, clipped, cnt)
+#pragma omp parallel reduction(+ : H, KL, clipped, cnt, copied, asked)
       {
         int w = omp_get_thread_num();
         Batch& B = actors[w].out;
@@ -365,7 +393,10 @@ int main(int argc, char** argv) {
               bool stop = a > 0 ? ratio > 1 + o.clip : ratio < 1 - o.clip;
               float push = stop ? 0 : a * ratio;
               float* out = dp[w].p + (size_t)i * OUT;
-              for (int j = 0; j < k; j++) out[la[j]] = inv * (push * (e[j] - (la[j] == B.act[r])) + ent * e[j] * (lg[j] + h));
+              for (int j = 0; j < k; j++) out[la[j]] = inv * (push * (e[j] - (la[j] == B.act[r])) + ent * e[j] * (lg[j] + h)
+                                                       + low * (e[j] - 1.f / k)  // keeps every legal move a little likely
+                                                       + (B.teach[r] >= 0 ? teach / o.teach_share * (e[j] - (la[j] == B.teach[r])) : 0.f));
+              if (B.teach[r] >= 0) copied += e[std::find(la, la + k, B.teach[r]) - la], asked++;
               H += h, KL += B.logp[r] - mine, clipped += stop, cnt++;
             }
             backward(pi, wtp, B.x, row, m, false, pp[w], dp[w], gp[w]);
@@ -400,6 +431,7 @@ int main(int argc, char** argv) {
                     it, secs() / 60, total / 1e6, total / 1e3 / (secs() - eval_time), p1 - p0, secs() - p1, H / cnt, KL / cnt, clipped / cnt, 100 * (1 - ev_e / n / var),
                     (double)plies / rounds, 100.0 * caught / std::max(1L, calls), 100.0 * (rounds - calls) / rounds, win->at(0, 0, 1), win->at(20, 60, 1));
       say(line);
+      if (asked > 0) std::snprintf(line, sizeof line, "      plays the teacher's move %.0f%% of the time", 100 * copied / asked), say(line);
     }
   }
   save();

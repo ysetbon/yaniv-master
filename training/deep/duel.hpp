@@ -8,10 +8,10 @@ struct Tally {
   double wins = 0;
   long matches = 0, rounds = 0, plies = 0;
   double margin = 0, margin_sq = 0;    // the opponent's added points minus the hero's, a round
-  long calls[2] = {}, caught[2] = {}, round_wins[2] = {};
+  long calls[2] = {}, caught[2] = {}, round_wins[2] = {}, cuts[2] = {};
   void add(const Tally& o) {
     wins += o.wins, matches += o.matches, rounds += o.rounds, plies += o.plies, margin += o.margin, margin_sq += o.margin_sq;
-    for (int i = 0; i < 2; i++) calls[i] += o.calls[i], caught[i] += o.caught[i], round_wins[i] += o.round_wins[i];
+    for (int i = 0; i < 2; i++) calls[i] += o.calls[i], caught[i] += o.caught[i], round_wins[i] += o.round_wins[i], cuts[i] += o.cuts[i];
   }
   double rate() const { return wins / std::max(1L, matches); }
   double err() const { return 1.96 * std::sqrt(rate() * (1 - rate()) / std::max(1L, matches)); }
@@ -46,12 +46,14 @@ inline Tally duel(const Player& hero, const Player& other, long matches, int thr
           pl[side]->act(q.data(), (int)q.size(), a.data(), rng);
           for (size_t j = 0; j < q.size(); j++) {
             State& x = s[who[j]];
+            const int before[2] = {x.score[0], x.score[1]};
             step(x, a[j]);
             if (!x.over) continue;
             Tally& r = t[w];
             double m = x.added[1] - x.added[0];
             r.rounds++, r.plies += x.ply, r.margin += m, r.margin_sq += m * m;
             if (x.caller >= 0) r.calls[x.caller]++, r.caught[x.caller] += x.assaf;
+            for (int p = 0; p < 2; p++) r.cuts[p] += x.score[p] < before[p] + x.added[p];
             if (x.winner >= 0) r.round_wins[x.winner]++;
             int A = x.score[0], B = x.score[1], i = who[j];
             if (std::max(A, B) >= 100 && (A != B || extra[i]++ >= 3)) {

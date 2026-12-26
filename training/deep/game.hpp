@@ -152,11 +152,13 @@ constexpr int F_HAND = 0, F_MYKNOWN = F_HAND + 56, F_OPKNOWN = F_MYKNOWN + 56, F
               F_SIZES = F_MYPAST + PAST_ME * TURN_IN, F_HIDDEN = F_SIZES + 10, F_PLY = F_HIDDEN + 6,
               F_STOCK = F_PLY + 49, F_PTS = F_STOCK + 44, F_KEEP = F_PTS + 51, F_OPPTS = F_KEEP + 41,
               F_SCORE = F_OPPTS + 51, F_STEPS = F_SCORE + 202, F_NEAR = F_STEPS + 40, F_LEAD = F_NEAR + 84,
-              FEATURES = F_LEAD + 1;
+              F_FAR = F_LEAD + 1, F_NEED = F_FAR + 4 * 61, F_LAND = F_NEED + 56 * 11, F_REST = F_LAND + 56,
+              FEATURES = F_REST + 56 * 11;
 // The judge used in training also sees the other hand.
 // and which kind of game it is: self-play, learner to move, or a fixed opponent to move (added by train.cpp).
-constexpr int F_SECRET = FEATURES, F_MODE = F_SECRET + 56 + 51, JUDGE_FEATURES = F_MODE + 3;
-constexpr int MAX_ON = 260;
+constexpr int F_SECRET = FEATURES, F_MODE = F_SECRET + 56 + 51, F_OPLAND = F_MODE + 3,
+              JUDGE_FEATURES = F_OPLAND + 122;
+constexpr int MAX_ON = 320;
 
 inline int features(const State& s, int me, bool judge, uint16_t* f) {
   int n = 0, op = 1 - me;
@@ -208,9 +210,29 @@ inline int features(const State& s, int me, bool judge, uint16_t* f) {
   near(F_NEAR, a + s.pts[me]);
   near(F_NEAR + 42, b + kp);
   if (s.ply % 2 == 0) f[n++] = F_LEAD;
+  // The same over a wider range.
+  auto far = [&](int at, int total) {
+    if (std::abs(total - 50) <= 30) f[n++] = at + total - 20;
+    if (std::abs(total - 100) <= 30) f[n++] = at + 61 + total - 70;
+  };
+  far(F_FAR, a + s.pts[me]);
+  far(F_FAR + 122, b + kp);
+  // For every throw: the points a drawn card needs for a lost round to land on a cut, whether the open card has
+  // them, and the points left in hand before the draw when that is 10 or less.
+  for (int r = 0; r < RANKS; r++)
+    for (int k = 1; k <= s.hand[me][r]; k++) {
+      int t = r * 4 + k - 1, rest = s.pts[me] - k * PTS[r], total = a + rest;
+      for (int c = 50; c <= 100; c += 50)
+        if (c - total >= 0 && c - total <= 10) {
+          f[n++] = F_NEED + t * 11 + c - total;
+          if (c - total == PTS[s.open]) f[n++] = F_LAND + t;
+        }
+      if (rest <= 10) f[n++] = F_REST + t * 11 + rest;
+    }
   if (judge) {
     counts(F_SECRET, s.hand[op]);
     f[n++] = F_SECRET + 56 + s.pts[op];
+    far(F_OPLAND, b + s.pts[op]);
   }
   return n;
 }

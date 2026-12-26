@@ -63,10 +63,10 @@ int main(int argc, char** argv) {
     Tally t = duel(*hero, *make_player(names[i], old), matches, threads, seed);
     double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     double m = t.margin / t.rounds, se = std::sqrt((t.margin_sq / t.rounds - m * m) / t.rounds);
-    std::printf("%s vs %s: matches %.2f%% +-%.2f of %ld | points a round %+.3f +-%.3f | rounds won %.1f%% | calls/round %.2f v %.2f, caught %.1f%% v %.1f%% | %.1f throws a round | %.0fs\n",
+    std::printf("%s vs %s: matches %.2f%% +-%.2f of %ld | points a round %+.3f +-%.3f | rounds won %.1f%% | calls/round %.2f v %.2f, caught %.1f%% v %.1f%% | cuts a match %.2f v %.2f | %.1f throws a round | %.0fs\n",
                 names[0].c_str(), names[i].c_str(), 100 * t.rate(), 100 * t.err(), t.matches, m, se, 100.0 * t.round_wins[0] / t.rounds,
                 (double)t.calls[0] / t.rounds, (double)t.calls[1] / t.rounds, 100.0 * t.caught[0] / std::max(1L, t.calls[0]),
-                100.0 * t.caught[1] / std::max(1L, t.calls[1]), (double)t.plies / t.rounds, sec);
+                100.0 * t.caught[1] / std::max(1L, t.calls[1]), (double)t.cuts[0] / t.matches, (double)t.cuts[1] / t.matches, (double)t.plies / t.rounds, sec);
     std::fflush(stdout);
   }
 }
