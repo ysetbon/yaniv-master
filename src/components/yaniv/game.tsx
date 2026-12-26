@@ -20,7 +20,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { DeckOrderButton, OpenCardsSheet, drawOrder } from "@/components/yaniv/open-cards";
+import { DeckOrderButton, OpenCardsWindow, drawOrder } from "@/components/yaniv/open-cards";
 import { PlayingCard } from "@/components/yaniv/playing-card";
 import { chooseAction, describeAction } from "@/lib/ai/agent";
 import { loadNet, type Net } from "@/lib/ai/net";
@@ -469,10 +469,10 @@ export function Game() {
             </button>
             <button
               type="button"
-              onClick={() => setOpenCards((value) => !value)}
-              aria-pressed={openCards}
-              aria-label={openCards ? "Hide the net's cards and the deck" : "Show the net's cards and the deck"}
-              title={openCards ? "Hide the net's cards and the deck" : "Show the net's cards and the deck"}
+              onClick={() => setDeckOpen(true)}
+              aria-haspopup="dialog"
+              aria-label="Show the net's cards and the deck"
+              title="Show the net's cards and the deck"
               className={
                 "inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-sm transition narrow:squat:w-8 narrow:squat:justify-center narrow:squat:px-0 tiny:w-8 tiny:justify-center tiny:px-0 desk:px-3 " +
                 (openCards
@@ -725,7 +725,7 @@ export function Game() {
       {showResult && result && (
         <ResultSheet result={result} scores={state.scores} startScores={match.startScores} onContinue={nextRound} onDeck={() => setDeckOpen(true)} />
       )}
-      <OpenCardsSheet state={state} open={deckOpen} onOpenChange={setDeckOpen} />
+      <OpenCardsWindow state={state} onTable={openCards} onTableChange={setOpenCards} open={deckOpen} onOpenChange={setDeckOpen} />
       {matchOver && <MatchSheet scores={state.scores} onRestart={restart} />}
     </Shell>
   );

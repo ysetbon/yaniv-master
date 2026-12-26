@@ -1,7 +1,7 @@
 "use client";
 
 import { Layers } from "lucide-react";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PlayingCard } from "@/components/yaniv/playing-card";
 import { type State, cardsFromMask, maskPoints, sortHand } from "@/lib/yaniv/engine";
 
@@ -26,12 +26,17 @@ export function DeckOrderButton({ left, onClick }: { left: number; onClick: () =
 }
 
 /** Everything on the table that is normally hidden, and what the net is told when it picks a move. */
-export function OpenCardsSheet({
+export function OpenCardsWindow({
   state,
+  onTable,
+  onTableChange,
   open,
   onOpenChange,
 }: {
   state: State;
+  /** The cards also lie face up on the table behind this window. */
+  onTable: boolean;
+  onTableChange: (onTable: boolean) => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -39,18 +44,30 @@ export function OpenCardsSheet({
   const netHand = sortHand(cardsFromMask(state.hands[1]));
   const netPoints = maskPoints(state.hands[1]);
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent
-        side="bottom"
-        className="mx-auto max-h-[calc(var(--app-h,100dvh)*0.9)] max-w-3xl gap-0 overflow-y-auto rounded-t-2xl border border-[#8fd3ff]/25 bg-[#1a140f] pb-[max(env(safe-area-inset-bottom),1.5rem)] text-[#f6edd9]"
-      >
-        <SheetHeader className="pr-12">
-          <SheetTitle className="font-display text-2xl text-[#f6edd9]">Every hidden card</SheetTitle>
-          <SheetDescription className="text-[#f6edd9]/75">
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[calc(var(--app-h,100dvh)*0.92)] gap-4 overflow-y-auto border border-[#8fd3ff]/30 bg-[#1a140f] text-[#f6edd9] shadow-2xl sm:max-w-3xl">
+        <DialogHeader className="pr-10">
+          <DialogTitle className="font-display text-2xl text-[#f6edd9]">Every hidden card</DialogTitle>
+          <DialogDescription className="text-[#f6edd9]/75">
             The deck was shuffled once, before the deal. Every draw takes the first card in this list.
-          </SheetDescription>
-        </SheetHeader>
-        <div className="space-y-5 px-4">
+          </DialogDescription>
+        </DialogHeader>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={onTable}
+          onClick={() => onTableChange(!onTable)}
+          className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 px-3 text-left text-sm hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
+        >
+          Keep these cards face up on the table
+          <span
+            aria-hidden="true"
+            className={"relative h-6 w-10 shrink-0 rounded-full transition " + (onTable ? "bg-[#8fd3ff]" : "bg-white/20")}
+          >
+            <span className={"absolute top-1 left-1 size-4 rounded-full bg-[#fbf7ef] shadow transition " + (onTable ? "translate-x-4" : "")} />
+          </span>
+        </button>
+        <div className="space-y-5">
           <section>
             <h3 className="text-sm font-semibold text-[#8fd3ff]">
               The net holds {netPoints} {netPoints === 1 ? "point" : "points"}
@@ -92,7 +109,7 @@ export function OpenCardsSheet({
             </div>
           </section>
         </div>
-      </SheetContent>
-    </Sheet>
+      </DialogContent>
+    </Dialog>
   );
 }
