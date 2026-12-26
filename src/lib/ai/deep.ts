@@ -10,7 +10,6 @@ import {
   type View,
   RANKS,
   bestKeepPoints,
-  cardPoints,
   cardsFromMask,
   legalActions,
   maskPoints,
