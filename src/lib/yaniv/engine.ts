@@ -71,6 +71,13 @@ export interface RoundResult {
   winner: number | null;
 }
 
+/** One past throw, as both players saw it: the rank, how many, and the open card's rank if it was taken (-1: the deck). */
+export interface PastTurn {
+  rank: number;
+  count: number;
+  took: number;
+}
+
 export interface State {
   hands: [bigint, bigint];
   known: [bigint, bigint];
@@ -81,6 +88,8 @@ export interface State {
   ply: number;
   terminal: boolean;
   result: RoundResult | null;
+  /** Each player's turns this round, oldest first. */
+  past: [PastTurn[], PastTurn[]];
 }
 
 export interface View {
@@ -94,6 +103,8 @@ export interface View {
   oppScore: number;
   ply: number;
   seat: number;
+  myPast: PastTurn[];
+  oppPast: PastTurn[];
 }
 
 export interface Rng {
@@ -201,6 +212,8 @@ export function makeView(state: State, seat: number): View {
     oppScore: state.scores[other],
     ply: state.ply,
     seat,
+    myPast: state.past[seat],
+    oppPast: state.past[other],
   };
 }
 
@@ -229,6 +242,7 @@ export function newRound(scores: [number, number], leader: number, rng: Rng): St
     ply: 0,
     terminal: false,
     result: null,
+    past: [[], []],
   };
 }
 
@@ -341,6 +355,7 @@ export function applyAction(state: State, action: Action): void {
     throw new Error("every throw must draw from the deck or the open card");
   }
   state.hands[me] = remaining | (1n << BigInt(card));
+  state.past[me].push({ rank: rankOf(chosen[0]), count: chosen.length, took: action.draw === "open" ? rankOf(card) : -1 });
   state.turn = 1 - me;
 }
 
@@ -354,6 +369,7 @@ export function cloneState(state: State): State {
     turn: state.turn,
     ply: state.ply,
     terminal: state.terminal,
+    past: [state.past[0].slice(), state.past[1].slice()],
     result: state.result
       ? {
           added: [state.result.added[0], state.result.added[1]],

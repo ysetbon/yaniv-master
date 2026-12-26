@@ -361,7 +361,7 @@ int main(int argc, char** argv) {
                 lg[j] = z[la[j]] - top - ls, e[j] /= sum, h -= e[j] * lg[j];
                 if (la[j] == B.act[r]) mine = lg[j];
               }
-              float a = std::max(-6.f, std::min(6.f, B.adv[r] / (float)spread)), ratio = std::exp(std::min(5.f, mine - B.logp[r]));
+              float a = std::max(-25.f, std::min(25.f, B.adv[r] / (float)spread)), ratio = std::exp(std::min(5.f, mine - B.logp[r]));
               bool stop = a > 0 ? ratio > 1 + o.clip : ratio < 1 - o.clip;
               float push = stop ? 0 : a * ratio;
               float* out = dp[w].p + (size_t)i * OUT;
