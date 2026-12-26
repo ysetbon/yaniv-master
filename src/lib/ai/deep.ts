@@ -10,6 +10,7 @@ import {
   type View,
   RANKS,
   bestKeepPoints,
+  cardPoints,
   cardsFromMask,
   legalActions,
   maskPoints,
@@ -44,7 +45,11 @@ const SCORE = OPP_POINTS + 51;
 const STEPS = SCORE + 202;
 const NEAR = STEPS + 40;
 const LEAD = NEAR + 84;
-export const DEEP_INPUTS = LEAD + 1;
+const FAR = LEAD + 1;
+const NEED = FAR + 4 * 61;
+const LAND = NEED + 56 * 11;
+const REST = LAND + 56;
+export const DEEP_INPUTS = REST + 56 * 11;
 
 /** The inputs that are on. */
 export function deepFeatures(view: View): number[] {
@@ -103,6 +108,31 @@ export function deepFeatures(view: View): number[] {
   near(NEAR, mine + points);
   near(NEAR + 42, theirs + oppPoints);
   if (view.ply % 2 === 0) on.push(LEAD);
+  // The same over a wider range.
+  const far = (at: number, total: number) => {
+    if (Math.abs(total - 50) <= 30) on.push(at + total - 20);
+    if (Math.abs(total - 100) <= 30) on.push(at + 61 + total - 70);
+  };
+  far(FAR, mine + points);
+  far(FAR + 122, theirs + oppPoints);
+  // For every throw: the points a drawn card needs for a lost round to land on a cut, whether the open card has
+  // them, and the points left in hand before the draw when that is 10 or less.
+  const openPoints = cardPoints(view.discard[view.discard.length - 1]);
+  const held = new Map<number, number>();
+  for (const card of cardsFromMask(view.myHand)) {
+    const rank = rankOf(card);
+    const k = (held.get(rank) ?? 0) + 1;
+    held.set(rank, k);
+    const slot = rank * 4 + k - 1;
+    const rest = points - k * cardPoints(card);
+    for (const cut of [50, 100]) {
+      const need = cut - mine - rest;
+      if (need < 0 || need > 10) continue;
+      on.push(NEED + slot * 11 + need);
+      if (need === openPoints) on.push(LAND + slot);
+    }
+    if (rest <= 10) on.push(REST + slot * 11 + rest);
+  }
   return on;
 }
 
@@ -114,6 +144,7 @@ export function deepActionId(action: Action): number {
 
 /** One score per move id. Weights are row-major (input, output); hidden layers are ReLU. */
 export function deepScores(net: Mlp, on: number[]): Float32Array {
+  if (net.dims[0] !== DEEP_INPUTS) throw new Error(`the net has ${net.dims[0]} inputs, this page gives ${DEEP_INPUTS}`);
   const last = net.weights.length - 1;
   let current = Float32Array.from(net.biases[0]);
   for (const input of on) {
