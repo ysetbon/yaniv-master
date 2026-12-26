@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { BookOpen, Eye, EyeOff, RotateCcw, ScrollText } from "lucide-react";
+import { BookOpen, Eye, EyeOff, Layers, RotateCcw, ScrollText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -20,6 +20,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
+import { DeckOrderButton, OpenCardsSheet, drawOrder } from "@/components/yaniv/open-cards";
 import { PlayingCard } from "@/components/yaniv/playing-card";
 import { chooseAction, describeAction } from "@/lib/ai/agent";
 import { loadNet, type Net } from "@/lib/ai/net";
@@ -120,6 +121,22 @@ function reloadAs(id: string): void {
   window.location.assign(url.href);
 }
 
+/** As a claude.ai page (scripts/playtest.mjs) a new version reloads the tab: the running match is handed over. */
+interface HotReload {
+  data?: unknown;
+  snapshot?: (save: () => unknown) => void;
+  ready?: (start: (data: unknown) => void) => void;
+}
+interface Saved {
+  match?: string;
+  matchOver?: boolean;
+  sudden?: number;
+}
+const hotReload = (): HotReload | undefined => (window as unknown as { claude?: { hot?: HotReload } }).claude?.hot;
+const packMatch = (match: Match) => JSON.stringify(match, (_, value) => (typeof value === "bigint" ? `${value}n` : value));
+const unpackMatch = (text: string): Match =>
+  JSON.parse(text, (_, value) => (typeof value === "string" && /^\d+n$/.test(value) ? BigInt(value.slice(0, -1)) : value));
+
 function freshMatch(): Match {
   return { state: newRound([0, 0], 0, rng), leader: 0, round: 1, startScores: [0, 0] };
 }
@@ -149,6 +166,10 @@ export function Game() {
   // Tips are the helper texts around the table (the status line, your points, the throw summary, the net's card
   // count). They start hidden; the eye button in the menu shows them, and the choice is remembered on this device.
   const [showTips, setShowTips] = useState(false);
+  // Open cards: the net's hand and the next deck card face up, to check that the net plays fair. Off on every visit,
+  // so nobody sees them by accident. The net never gets this: it picks from makeView alone.
+  const [openCards, setOpenCards] = useState(false);
+  const [deckOpen, setDeckOpen] = useState(false);
   // An answer from "Ask the net" shows even with tips hidden: it is what the player asked for.
   const [noteIsHint, setNoteIsHint] = useState(false);
 
@@ -162,6 +183,10 @@ export function Game() {
     }
   }
   const small = game !== "standard";
+
+  useEffect(() => {
+    if (dealt.current) hotReload()?.snapshot?.(() => ({ match: packMatch(match), matchOver, sudden }) satisfies Saved);
+  }, [match, matchOver, sudden]);
 
   useEffect(() => {
     let cancel = false;
@@ -194,7 +219,23 @@ export function Game() {
         setReport(dossier as Report | null);
         if (!dealt.current) {
           dealt.current = true;
-          setMatch(freshMatch());
+          const start = (data: unknown) => {
+            const saved = data as Saved | null | undefined;
+            try {
+              if (saved?.match) {
+                setMatch(unpackMatch(saved.match));
+                setMatchOver(Boolean(saved.matchOver));
+                setSudden(saved.sudden ?? 0);
+                return;
+              }
+            } catch {
+              // An older page's match that no longer reads: deal a new one.
+            }
+            setMatch(freshMatch());
+          };
+          const hot = hotReload();
+          if (hot?.ready) hot.ready(start);
+          else start(hot?.data);
         }
         setError(null);
       } catch (cause) {
@@ -408,7 +449,7 @@ export function Game() {
               {rulesSuffix() ? `Small game: ${HAND_SIZE} cards, Yaniv at ${YANIV_LIMIT}.` : null}
             </p>
           </div>
-          <div className="flex shrink-0 items-center gap-1.5 tiny:gap-1 short:order-3 squat:order-3 desk:gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 squat:gap-1 tiny:gap-1 short:order-3 squat:order-3 desk:gap-2">
             <RulesButton />
             <button
               type="button"
@@ -417,7 +458,7 @@ export function Game() {
               aria-label={showTips ? "Hide tips" : "Show tips"}
               title={showTips ? "Hide tips" : "Show tips"}
               className={
-                "inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-sm transition tiny:w-8 tiny:justify-center tiny:px-0 desk:px-3 " +
+                "inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-sm transition narrow:squat:w-8 narrow:squat:justify-center narrow:squat:px-0 tiny:w-8 tiny:justify-center tiny:px-0 desk:px-3 " +
                 (showTips
                   ? "border-[#f2c75c] bg-[#f2c75c]/15 text-[#f6edd9]"
                   : "border-[#f2c75c]/40 text-[#f6edd9]/80 hover:bg-white/10")
@@ -426,11 +467,27 @@ export function Game() {
               {showTips ? <Eye aria-hidden="true" className="size-4" /> : <EyeOff aria-hidden="true" className="size-4" />}
               <span className="narrow:hidden short:slim:hidden squat:hidden">Tips</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setOpenCards((value) => !value)}
+              aria-pressed={openCards}
+              aria-label={openCards ? "Hide the net's cards and the deck" : "Show the net's cards and the deck"}
+              title={openCards ? "Hide the net's cards and the deck" : "Show the net's cards and the deck"}
+              className={
+                "inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-sm transition narrow:squat:w-8 narrow:squat:justify-center narrow:squat:px-0 tiny:w-8 tiny:justify-center tiny:px-0 desk:px-3 " +
+                (openCards
+                  ? "border-[#8fd3ff] bg-[#8fd3ff]/15 text-[#f6edd9]"
+                  : "border-[#f2c75c]/40 text-[#f6edd9]/80 hover:bg-white/10")
+              }
+            >
+              <Layers aria-hidden="true" className="size-4" />
+              <span className="narrow:hidden short:slim:hidden squat:hidden">Open cards</span>
+            </button>
             <InfoButton log={log} report={report} made={gameById(game).made} />
             <Button
               variant="outline"
               aria-label="New match"
-              className="h-9 gap-1.5 border-[#f2c75c]/40 bg-transparent px-2.5 text-[#f6edd9] hover:bg-white/10 hover:text-[#f6edd9] tiny:w-8 tiny:justify-center tiny:px-0 desk:px-3"
+              className="h-9 gap-1.5 border-[#f2c75c]/40 bg-transparent px-2.5 text-[#f6edd9] hover:bg-white/10 hover:text-[#f6edd9] narrow:squat:w-8 narrow:squat:justify-center narrow:squat:px-0 tiny:w-8 tiny:justify-center tiny:px-0 desk:px-3"
               onClick={restart}
             >
               <RotateCcw aria-hidden="true" className="desk:hidden" />
@@ -460,15 +517,27 @@ export function Game() {
                 )}
                 {aiTurn && <ThinkingPill />}
               </div>
-              <div className="flex justify-center pl-[calc(var(--net-w)*0.4)] [--cw:var(--net-w)]">
-                {Array.from({ length: netCards }, (_, index) => (
-                  <PlayingCard key={index} faceDown size="fluid" className="-ml-[calc(var(--net-w)*0.4)]" />
-                ))}
-              </div>
+              {openCards ? (
+                <div className="flex justify-center gap-1 [--cw:var(--net-w)]" role="group" aria-label="The net's hand, face up">
+                  {sortHand(cardsFromMask(state.hands[1])).map((card) => (
+                    <PlayingCard key={card} card={card} size="fluid" className="ring-1 ring-[#8fd3ff]" />
+                  ))}
+                </div>
+              ) : (
+                <div className="flex justify-center pl-[calc(var(--net-w)*0.4)] [--cw:var(--net-w)]">
+                  {Array.from({ length: netCards }, (_, index) => (
+                    <PlayingCard key={index} faceDown size="fluid" className="-ml-[calc(var(--net-w)*0.4)]" />
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Piles */}
-            <div className="flex items-start justify-center gap-8 [--cw:var(--pile-w)] tab:gap-14">
+            <div
+              className={
+                "flex items-start justify-center [--cw:var(--pile-w)] " + (openCards ? "gap-4 tab:gap-8" : "gap-8 tab:gap-14")
+              }
+            >
               <PileButton
                 label="Deck"
                 detail={`${state.stock.length} left`}
@@ -489,7 +558,14 @@ export function Game() {
                       <PlayingCard faceDown size="fluid" />
                     </div>
                   )}
-                  {state.stock.length > 0 ? (
+                  {openCards && state.stock.length > 0 ? (
+                    <>
+                      <PlayingCard card={drawOrder(state)[0]} size="fluid" className="ring-2 ring-[#8fd3ff]" />
+                      <span className="absolute -top-2 left-1/2 -translate-x-1/2 rounded-full bg-[#8fd3ff] px-2 py-0.5 text-[11px] leading-none font-semibold text-[#12212b]">
+                        next
+                      </span>
+                    </>
+                  ) : state.stock.length > 0 ? (
                     <PlayingCard faceDown size="fluid" />
                   ) : (
                     <div className="h-[calc(var(--cw)*1.4)] w-(--cw) rounded-lg border-2 border-dashed border-white/25" />
@@ -507,6 +583,7 @@ export function Game() {
               >
                 <PlayingCard card={openCard} size="fluid" className="ring-2 ring-[#f2c75c]/70" />
               </PileButton>
+              {openCards && <DeckOrderButton left={state.stock.length} onClick={() => setDeckOpen(true)} />}
             </div>
           </div>
 
@@ -646,8 +723,9 @@ export function Game() {
       </div>
 
       {showResult && result && (
-        <ResultSheet result={result} scores={state.scores} startScores={match.startScores} onContinue={nextRound} />
+        <ResultSheet result={result} scores={state.scores} startScores={match.startScores} onContinue={nextRound} onDeck={() => setDeckOpen(true)} />
       )}
+      <OpenCardsSheet state={state} open={deckOpen} onOpenChange={setDeckOpen} />
       {matchOver && <MatchSheet scores={state.scores} onRestart={restart} />}
     </Shell>
   );
@@ -809,11 +887,13 @@ function ResultSheet({
   scores,
   startScores,
   onContinue,
+  onDeck,
 }: {
   result: RoundResult;
   scores: [number, number];
   startScores: [number, number];
   onContinue: () => void;
+  onDeck: () => void;
 }) {
   const youWon = result.added[0] === 0 && result.added[1] > 0;
   return (
@@ -850,6 +930,9 @@ function ResultSheet({
         <p className="text-sm">
           Match score: you <b>{scores[0]}</b>, the net <b>{scores[1]}</b>. The match ends once someone passes {MATCH_LIMIT}.
         </p>
+        <button type="button" onClick={onDeck} className="mt-1 min-h-9 text-sm text-[#1d6a42] underline underline-offset-2 hover:text-[#24804f]">
+          See the cards left in the deck
+        </button>
         {/* Pinned to the bottom of the box, so it stays in reach when a sideways phone has to scroll the box. */}
         <div className="sticky -bottom-4 -mx-4 mt-4 bg-[#fbf6ee] px-4 pb-4 short:mt-2 short:pt-1 tab:static tab:mx-0 tab:px-0 tab:pb-0 short:tab:sticky short:tab:-bottom-6 short:tab:-mx-6 short:tab:px-6 short:tab:pb-6">
           <Button className="h-11 w-full bg-[#1d6a42] text-[#f6edd9] hover:bg-[#24804f]" onClick={onContinue}>
@@ -1012,7 +1095,7 @@ function InfoButton({ log, report, made }: { log: LogLine[]; report: Report | nu
     <Sheet>
       <SheetTrigger
         aria-label="Round log and how the net learned"
-        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#f2c75c]/40 px-2.5 text-sm text-[#f6edd9] hover:bg-white/10 tiny:w-8 tiny:justify-center tiny:px-0 desk:hidden"
+        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#f2c75c]/40 px-2.5 text-sm text-[#f6edd9] hover:bg-white/10 narrow:squat:w-8 narrow:squat:justify-center narrow:squat:px-0 tiny:w-8 tiny:justify-center tiny:px-0 desk:hidden"
       >
         <ScrollText aria-hidden="true" className="size-4" />
         <span className="narrow:hidden short:slim:hidden squat:hidden">Log</span>
@@ -1036,7 +1119,7 @@ function RulesButton() {
     <Dialog>
       <DialogTrigger
         aria-label="Rules"
-        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#f2c75c]/40 px-2.5 text-sm text-[#f6edd9] hover:bg-white/10 tiny:w-8 tiny:justify-center tiny:px-0 desk:px-3"
+        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#f2c75c]/40 px-2.5 text-sm text-[#f6edd9] hover:bg-white/10 narrow:squat:w-8 narrow:squat:justify-center narrow:squat:px-0 tiny:w-8 tiny:justify-center tiny:px-0 desk:px-3"
       >
         <BookOpen aria-hidden="true" className="size-4 desk:hidden" />
         <span className="narrow:hidden short:slim:hidden squat:hidden">Rules</span>
