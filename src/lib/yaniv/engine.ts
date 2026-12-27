@@ -12,9 +12,8 @@ export const DECK_SIZE = 54;
 export const JOKER_RANK = 13;
 export const RANKS = 14;
 export const SCORE_CUTS: Readonly<Record<number, number>> = { 50: 0, 100: 50 };
-// `let` so a smaller game (setRules) can change them; imports see the change.
-export let YANIV_LIMIT = 7;
-export let HAND_SIZE = 5;
+export const YANIV_LIMIT = 7;
+export const HAND_SIZE = 5;
 export const ASSAF_PENALTY = 30;
 export const MATCH_LIMIT = 100;
 export const MAX_PLIES = 48;
@@ -26,30 +25,10 @@ export const SUIT_NAMES = ["clubs", "diamonds", "hearts", "spades"] as const;
 export const POINTS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 10, 10];
 
 /**
- * The game the page plays: the real game (5 cards each, Yaniv at 7 or less) against the latest net, team
- * fable's contest net, written by hand (training/yaniv/contest_fable.py, results/contest-fable.md). The other
- * nets stay in public/model for the training tools; the page offers only this one.
+ * The net the page plays against: public/model/yaniv-net-deep.json, which learned by self-play (training/deep). It is
+ * the only opponent in the game. The other nets stay in public/model for the training tools.
  */
-export const GAMES = [
-  { id: "standard", hand: 5, yanivAt: 7, net: "-contest-fable", label: "Standard" },
-] as const;
-export type GameRules = (typeof GAMES)[number];
-
-/** The game the page plays, whatever /?game= says. */
-export function gameById(id: string | null): GameRules {
-  return GAMES.find((game) => game.id === id) ?? GAMES[0];
-}
-
-/** Cards each and the Yaniv limit, as main.py's --hand and --yaniv-at. Call before dealing. */
-export function setRules(hand: number, yanivAt: number): void {
-  HAND_SIZE = hand;
-  YANIV_LIMIT = yanivAt;
-}
-
-/** The model file suffix the trainer uses for these rules: "" for the standard game. */
-export function rulesSuffix(hand = HAND_SIZE, yanivAt = YANIV_LIMIT): string {
-  return hand === 5 && yanivAt === 7 ? "" : `-${hand}cards-yaniv${yanivAt}`;
-}
+export const NET_FILE = "yaniv-net-deep.json";
 
 export type Draw = "stock" | "open" | "none";
 export type RoundReason = "yaniv" | "showdown";
@@ -71,6 +50,13 @@ export interface RoundResult {
   winner: number | null;
 }
 
+/** One past throw, as both players saw it: the rank, how many, and the open card's rank if it was taken (-1: the deck). */
+export interface PastTurn {
+  rank: number;
+  count: number;
+  took: number;
+}
+
 export interface State {
   hands: [bigint, bigint];
   known: [bigint, bigint];
@@ -81,6 +67,8 @@ export interface State {
   ply: number;
   terminal: boolean;
   result: RoundResult | null;
+  /** Each player's turns this round, oldest first. */
+  past: [PastTurn[], PastTurn[]];
 }
 
 export interface View {
@@ -94,6 +82,8 @@ export interface View {
   oppScore: number;
   ply: number;
   seat: number;
+  myPast: PastTurn[];
+  oppPast: PastTurn[];
 }
 
 export interface Rng {
@@ -201,6 +191,8 @@ export function makeView(state: State, seat: number): View {
     oppScore: state.scores[other],
     ply: state.ply,
     seat,
+    myPast: state.past[seat],
+    oppPast: state.past[other],
   };
 }
 
@@ -229,6 +221,7 @@ export function newRound(scores: [number, number], leader: number, rng: Rng): St
     ply: 0,
     terminal: false,
     result: null,
+    past: [[], []],
   };
 }
 
@@ -341,6 +334,7 @@ export function applyAction(state: State, action: Action): void {
     throw new Error("every throw must draw from the deck or the open card");
   }
   state.hands[me] = remaining | (1n << BigInt(card));
+  state.past[me].push({ rank: rankOf(chosen[0]), count: chosen.length, took: action.draw === "open" ? rankOf(card) : -1 });
   state.turn = 1 - me;
 }
 
@@ -354,6 +348,7 @@ export function cloneState(state: State): State {
     turn: state.turn,
     ply: state.ply,
     terminal: state.terminal,
+    past: [state.past[0].slice(), state.past[1].slice()],
     result: state.result
       ? {
           added: [state.result.added[0], state.result.added[1]],

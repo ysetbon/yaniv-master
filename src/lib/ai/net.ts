@@ -12,17 +12,25 @@ export interface Mlp {
  * (training/yaniv/moe.py). The decider reads the state and weights the
  * experts; a move's score is the experts' scores mixed by those weights.
  */
-export type Net = (Mlp & { kind: "mlp" }) | { kind: "moe"; dims: number[]; gate: Mlp; experts: Mlp[] };
+export type Net =
+  | (Mlp & { kind: "mlp" })
+  | { kind: "moe"; dims: number[]; gate: Mlp; experts: Mlp[] }
+  /** The self-play net (training/deep): on/off inputs that include past turns, one score per move id (deep.ts). */
+  | (Mlp & { kind: "deep" });
+/** A net that scores moves one row at a time on the 125-number inputs. */
+export type RowNet = Exclude<Net, { kind: "deep" }>;
 
 interface LayerSpec {
   in: number;
   out: number;
   w: string;
   b: string;
+  /** Set when w is stored as 16-bit whole numbers: weight = number * scale. */
+  scale?: number;
 }
 
 interface NetFile {
-  kind?: "moe";
+  kind?: "moe" | "deep";
   dims: number[];
   layers?: LayerSpec[];
   gate?: { dims: number[]; layers: LayerSpec[] };
@@ -30,17 +38,22 @@ interface NetFile {
   meta?: Record<string, unknown>;
 }
 
-function decodeFloat32(b64: string): Float32Array {
+function decodeBytes(b64: string): ArrayBuffer {
   const binary = atob(b64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  return new Float32Array(bytes.buffer);
+  return bytes.buffer;
+}
+
+function decodeFloat32(b64: string): Float32Array {
+  return new Float32Array(decodeBytes(b64));
 }
 
 function mlpFromLayers(dims: number[], layers: LayerSpec[] | undefined): Mlp {
   if (!layers?.length) throw new Error("model file has no layers");
   const weights = layers.map((layer) => {
-    const decoded = decodeFloat32(layer.w);
+    const scale = layer.scale;
+    const decoded = scale ? Float32Array.from(new Int16Array(decodeBytes(layer.w)), (x) => x * scale) : decodeFloat32(layer.w);
     if (decoded.length !== layer.in * layer.out) throw new Error("weight size does not match the layer");
     return decoded;
   });
@@ -62,10 +75,11 @@ export function netFromJson(payload: NetFile): Net {
       experts: payload.experts.map((expert) => mlpFromLayers(expert.dims, expert.layers)),
     };
   }
+  if (payload.kind === "deep") return { kind: "deep", ...mlpFromLayers(payload.dims, payload.layers) };
   return { kind: "mlp", ...mlpFromLayers(payload.dims, payload.layers) };
 }
 
-export async function loadNet(url = "/model/yaniv-net.json"): Promise<Net> {
+export async function loadNet(url: string): Promise<Net> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`model request failed (${response.status})`);
   return netFromJson((await response.json()) as NetFile);
@@ -100,7 +114,7 @@ export function expertWeights(gate: Mlp, state: number[]): number[] {
   return exp.map((e) => e / total);
 }
 
-export function scoreActions(net: Net, state: number[], actions: number[][]): Float32Array {
+export function scoreActions(net: RowNet, state: number[], actions: number[][]): Float32Array {
   const scores = new Float32Array(actions.length);
   const packed = new Float32Array(INPUT_DIM);
   const mix = net.kind === "moe" ? expertWeights(net.gate, state) : null;

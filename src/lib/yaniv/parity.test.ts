@@ -61,6 +61,7 @@ function asState(raw: RawState): State {
     scores: [raw.scores[0], raw.scores[1]],
     turn: raw.turn,
     ply: raw.ply,
+    past: [[], []],
     terminal: raw.terminal,
     result: raw.result
       ? {
@@ -92,6 +93,8 @@ function asView(raw: (typeof fixtures.features)[number]["view"]): View {
     oppScore: raw.opp_score,
     ply: raw.ply,
     seat: raw.seat,
+    myPast: [],
+    oppPast: [],
   };
 }
 

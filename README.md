@@ -2,7 +2,7 @@
 
 **Play it in your browser: https://ysetbon.github.io/yaniv-master/**
 
-A two-player game of Yaniv. You sit across from a neural network that learned the table by copying a card counter and then playing thousands of games against itself.
+A two-player game of Yaniv. You sit across from a neural network that taught itself by playing millions of rounds against itself.
 
 A hand is five cards from a 54-card deck with two jokers. Ace is 1, number cards are their pips, 10, jack, queen, and king are 10, and a joker is 0. Throw a single card or a set of one rank (the two jokers pair with each other; there are no runs), then draw the previous open card or a blind card from the deck. With 7 points or fewer you may call Yaniv. If the other hand is the same or lower, the call is Assaf and costs your points plus 30. A score that lands exactly on 50 or 100 is cut by 50. The match ends when a score reaches 100. The lower score wins.
 
@@ -15,12 +15,12 @@ npm run dev
 
 The trained weights already live in `public/model`, so you can play without training again. The same game is published on every push to `main` by `.github/workflows/pages.yml` (a static export under `/yaniv-master`; it needs Settings > Pages > Source: "GitHub Actions" once). Open the app and deal a match. Select cards, then choose whether the next card comes from the deck or from the open pile. "Ask the net" shows the throw the network would make in your seat.
 
-The game plays the latest net, team fable's contest net: a net for the real game whose weights were written by hand rather than trained (`training/yaniv/contest_fable.py`, results in `results/contest-fable.md`). It beats the trained net and the earlier hand-written net in matches. The other nets stay in `public/model` for the training tools.
+The game has one opponent, the self-play net (`public/model/yaniv-net-deep.json`, trained by `training/deep`). It learned by playing millions of rounds against itself, and it wins 62.75% (±0.7) of 20,000 matches against the hand-written contest net that the game used before (`training/yaniv/contest_fable.py`, results in `results/contest-fable.md`). The other nets stay in `public/model` for the training tools.
 
 
-## The network
+## The earlier nets
 
-Training lives in `training/yaniv`. It plays a full Yaniv rules engine, scores every legal throw with a small multilayer perceptron, and writes `public/model/yaniv-net.json`.
+The net in the game comes from `training/deep`. This section is about the tools that made the nets before it, which live in `training/yaniv`. They play a full Yaniv rules engine, score every legal throw with a small multilayer perceptron, and write `public/model/yaniv-net.json`.
 
 The net reads the table by rank only, because no rule looks at suits: 96 numbers for the table (ranks in your hand, thrown, the open card, the opponent's known cards and the unseen cards; the scores and counts; the opponent's card count; its estimated hand total, leaning low as real hands do; and the exact chance a Yaniv call now gets caught) and 29 for each move. Moves that differ only by suit, such as which 7 of three is thrown, are one move. The layout is listed in `training/yaniv/features.py`, and `src/lib/yaniv/features.ts` must match it number for number. The net is 125 → 128 → 128 → 1, about 33,000 weights. Nets trained on the older 389-number layout still run through `features_v1.py`, so they can be copied.
 
@@ -192,7 +192,7 @@ Under the old rules, neither evolution nor self-play produced a net clearly stro
 
 Under the current rules, the search player itself beat the counter in 124 of 200 matches (62%). A short search run of 2 passes, about 2,200 searched decisions, lifted the net from 196–204 to 214–186 in matches against the counter on the same 400 new games. The gate replay agreed: 54% against Gen 0's 45.5%. Longer runs should go further; the final check still decides what ships.
 
-The net in the game now is a suit-free copy of Gen 2 from a 12-pass search run. Copying a net onto the rank-only inputs made it play better than the net it copied: on the same 2,000 rounds and 600 matches against the counter, Gen 2 won 331–269 and took 0.60 points a round fewer than the counter, and its copy won 362–238 and took 1.26 fewer.
+The net these tools last wrote is a suit-free copy of Gen 2 from a 12-pass search run. Copying a net onto the rank-only inputs made it play better than the net it copied: on the same 2,000 rounds and 600 matches against the counter, Gen 2 won 331–269 and took 0.60 points a round fewer than the counter, and its copy won 362–238 and took 1.26 fewer.
 
 ```bash
 python main.py --quick                  # small run to check everything works

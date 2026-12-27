@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start -p 3457 -H 0.0.0.0",
     "lint": "eslint",
-    "test:rules": "tsx src/lib/yaniv/parity.test.ts"
+    "test:rules": "tsx src/lib/yaniv/parity.test.ts && tsx src/lib/ai/deep.test.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

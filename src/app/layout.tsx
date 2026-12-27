@@ -15,7 +15,7 @@ const fraunces = Fraunces({
 
 export const metadata: Metadata = {
   title: "Yaniv",
-  description: "Play Yaniv against a neural network whose weights were written by hand.",
+  description: "Play Yaniv against a neural network that taught itself by playing millions of rounds against itself.",
 };
 
 // viewport-fit=cover lets the table run under a phone's notch and home bar; the page pads itself with the
