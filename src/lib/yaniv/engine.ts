@@ -12,9 +12,8 @@ export const DECK_SIZE = 54;
 export const JOKER_RANK = 13;
 export const RANKS = 14;
 export const SCORE_CUTS: Readonly<Record<number, number>> = { 50: 0, 100: 50 };
-// `let` so a smaller game (setRules) can change them; imports see the change.
-export let YANIV_LIMIT = 7;
-export let HAND_SIZE = 5;
+export const YANIV_LIMIT = 7;
+export const HAND_SIZE = 5;
 export const ASSAF_PENALTY = 30;
 export const MATCH_LIMIT = 100;
 export const MAX_PLIES = 48;
@@ -26,38 +25,10 @@ export const SUIT_NAMES = ["clubs", "diamonds", "hearts", "spades"] as const;
 export const POINTS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 10, 10];
 
 /**
- * The game the page plays: the real game (5 cards each, Yaniv at 7 or less) against team fable's contest net,
- * written by hand (training/yaniv/contest_fable.py, results/contest-fable.md). /?game=deep seats the self-play
- * net (training/deep) instead. The other nets stay in public/model for the training tools.
+ * The net the page plays against: public/model/yaniv-net-deep.json, which learned by self-play (training/deep). It is
+ * the only opponent in the game. The other nets stay in public/model for the training tools.
  */
-export interface GameRules {
-  id: string;
-  hand: number;
-  yanivAt: number;
-  net: string;
-  label: string;
-  made: "by hand" | "by self-play";
-}
-export const GAMES: readonly GameRules[] = [
-  { id: "standard", hand: 5, yanivAt: 7, net: "-contest-fable", label: "Standard", made: "by hand" },
-  { id: "deep", hand: 5, yanivAt: 7, net: "-deep", label: "Self-play net", made: "by self-play" },
-];
-
-/** The game /?game= names, else the standard one. */
-export function gameById(id: string | null): GameRules {
-  return GAMES.find((game) => game.id === id) ?? GAMES[0];
-}
-
-/** Cards each and the Yaniv limit, as main.py's --hand and --yaniv-at. Call before dealing. */
-export function setRules(hand: number, yanivAt: number): void {
-  HAND_SIZE = hand;
-  YANIV_LIMIT = yanivAt;
-}
-
-/** The model file suffix the trainer uses for these rules: "" for the standard game. */
-export function rulesSuffix(hand = HAND_SIZE, yanivAt = YANIV_LIMIT): string {
-  return hand === 5 && yanivAt === 7 ? "" : `-${hand}cards-yaniv${yanivAt}`;
-}
+export const NET_FILE = "yaniv-net-deep.json";
 
 export type Draw = "stock" | "open" | "none";
 export type RoundReason = "yaniv" | "showdown";

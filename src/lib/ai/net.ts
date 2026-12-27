@@ -79,7 +79,7 @@ export function netFromJson(payload: NetFile): Net {
   return { kind: "mlp", ...mlpFromLayers(payload.dims, payload.layers) };
 }
 
-export async function loadNet(url = "/model/yaniv-net.json"): Promise<Net> {
+export async function loadNet(url: string): Promise<Net> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`model request failed (${response.status})`);
   return netFromJson((await response.json()) as NetFile);

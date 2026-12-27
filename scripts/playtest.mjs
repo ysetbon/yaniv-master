@@ -1,5 +1,5 @@
-// Builds the game as plain files that open anywhere, to try a net without touching the published site.
-//   node scripts/playtest.mjs OUT_DIR [game id, default deep]
+// Builds the game as plain files that open anywhere, to try it without touching the published site.
+//   node scripts/playtest.mjs OUT_DIR
 import { build } from "esbuild";
 import { compile } from "@tailwindcss/node";
 import { Scanner } from "@tailwindcss/oxide";
@@ -7,8 +7,8 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
-const [out, game = "deep"] = process.argv.slice(2);
-if (!out) throw new Error("node scripts/playtest.mjs OUT_DIR [game id]");
+const [out] = process.argv.slice(2);
+if (!out) throw new Error("node scripts/playtest.mjs OUT_DIR");
 mkdirSync(path.join(out, "model"), { recursive: true });
 
 await build({
@@ -26,7 +26,6 @@ createRoot(document.getElementById("root")!).render(<Game />);`,
   define: {
     "process.env.NODE_ENV": '"production"',
     "process.env.NEXT_PUBLIC_BASE_PATH": '"."',
-    "process.env.NEXT_PUBLIC_GAME": JSON.stringify(game),
   },
   outfile: path.join(out, "game.js"),
 });
@@ -37,7 +36,7 @@ const css = await compile(readFileSync(path.join(root, "src/app/globals.css"), "
 });
 const found = new Scanner({ sources: [{ base: path.join(root, "src"), pattern: "**/*", negated: false }] }).scan();
 writeFileSync(path.join(out, "game.css"), css.build(found));
-copyFileSync(path.join(root, `public/model/yaniv-net-${game}.json`), path.join(out, `model/yaniv-net-${game}.json`));
+copyFileSync(path.join(root, "public/model/yaniv-net-deep.json"), path.join(out, "model/yaniv-net-deep.json"));
 writeFileSync(
   path.join(out, "index.html"),
   `<!DOCTYPE html>

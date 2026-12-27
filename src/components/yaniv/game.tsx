@@ -27,9 +27,7 @@ import { loadNet, type Net } from "@/lib/ai/net";
 import {
   ASSAF_PENALTY,
   HAND_SIZE,
-  gameById,
-  rulesSuffix,
-  setRules,
+  NET_FILE,
   MATCH_LIMIT,
   YANIV_LIMIT,
   type Action,
@@ -50,36 +48,6 @@ import {
   resolveShowdown,
   sortHand,
 } from "@/lib/yaniv/engine";
-
-interface Report {
-  expert_rounds: number;
-  expert_decisions: number;
-  self_play_games: number;
-  self_play_winning_decisions: number;
-  layers: number[];
-  seconds: number | null;
-  match_win_rate_vs_benchmark: number;
-  match_record_vs_benchmark: { wins: number; losses: number; ties: number };
-  round_win_rate_vs_benchmark: number;
-  round_record_vs_benchmark: {
-    wins: number;
-    losses: number;
-    ties: number;
-    hero_avg: number;
-    villain_avg: number;
-    assaf_rate: number;
-  };
-  round_win_rate_vs_greedy: number;
-  round_record_vs_greedy: { hero_avg: number; villain_avg: number };
-  round_win_rate_vs_random: number;
-  benchmark_vs_greedy: { wins: number; losses: number; win_rate: number; hero_avg: number; villain_avg: number; assaf_rate: number };
-  recipe?: string;
-  best_generation?: number;
-  self_play_iterations?: number;
-  config?: { population?: number; fitness_rounds?: number; search_samples?: number; copy_from?: string };
-  experts?: number;
-  decider?: number[] | null;
-}
 
 interface LogLine {
   id: number;
@@ -110,16 +78,8 @@ function mulberry32(seed: number) {
   };
 }
 
-/** Load the page again for another game: the rules are set once, when the page boots. */
 /** Where the model files are served: /model, under the site's sub-path on GitHub Pages (next.config.ts). */
 const MODEL_DIR = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/model`;
-
-function reloadAs(id: string): void {
-  const url = new URL(window.location.href);
-  if (id === "standard") url.searchParams.delete("game");
-  else url.searchParams.set("game", id);
-  window.location.assign(url.href);
-}
 
 /** As a claude.ai page (scripts/playtest.mjs) a new version reloads the tab: the running match is handed over. */
 interface HotReload {
@@ -143,7 +103,6 @@ function freshMatch(): Match {
 
 export function Game() {
   const [net, setNet] = useState<Net | null>(null);
-  const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [booting, setBooting] = useState(true);
   const [attempt, setAttempt] = useState(0);
@@ -162,7 +121,6 @@ export function Game() {
   const [hintCards, setHintCards] = useState<number[]>([]);
   const [matchOver, setMatchOver] = useState(false);
   const [sudden, setSudden] = useState(0);
-  const [game, setGame] = useState<string>("standard");
   // Tips are the helper texts around the table (the status line, your points, the throw summary, the net's card
   // count). They start hidden; the eye button in the menu shows them, and the choice is remembered on this device.
   const [showTips, setShowTips] = useState(false);
@@ -182,7 +140,6 @@ export function Game() {
       // Not remembered, but still switched for this visit.
     }
   }
-  const small = game !== "standard";
 
   useEffect(() => {
     if (dealt.current) hotReload()?.snapshot?.(() => ({ match: packMatch(match), matchOver, sudden }) satisfies Saved);
@@ -196,27 +153,10 @@ export function Game() {
       } catch {
         // Storage can be blocked (private mode): tips simply start hidden.
       }
-      const wanted = gameById(new URLSearchParams(window.location.search).get("game") ?? process.env.NEXT_PUBLIC_GAME ?? null);
-      setRules(wanted.hand, wanted.yanivAt);
-      setGame(wanted.id);
-      const suffix = rulesSuffix() + wanted.net;
       try {
-        const [model, dossier] = await Promise.all([
-          loadNet(`${MODEL_DIR}/yaniv-net${suffix}.json`).catch((cause) => {
-            if (!rulesSuffix() || wanted.net) throw cause;
-            throw new Error(
-              `No net for ${wanted.hand} cards with Yaniv at ${wanted.yanivAt} yet. Train one with: python main.py ` +
-                `--hand ${wanted.hand} --yaniv-at ${wanted.yanivAt} --value-net --export`,
-            );
-          }),
-          // A hand-written net has no training report: do not ask for one.
-          wanted.net
-            ? null
-            : fetch(`${MODEL_DIR}/training-report${suffix}.json`).then((response) => (response.ok ? response.json() : null)),
-        ]);
+        const model = await loadNet(`${MODEL_DIR}/${NET_FILE}`);
         if (cancel) return;
         setNet(model);
-        setReport(dossier as Report | null);
         if (!dealt.current) {
           dealt.current = true;
           const start = (data: unknown) => {
@@ -410,15 +350,6 @@ export function Game() {
               >
                 Try again
               </Button>
-              {small ? (
-                <button
-                  type="button"
-                  onClick={() => reloadAs("standard")}
-                  className="inline-flex h-10 items-center rounded-lg border border-[#f2c75c]/40 px-4 text-sm text-[#f6edd9] hover:bg-white/10"
-                >
-                  Standard game
-                </button>
-              ) : null}
             </div>
           }
         />
@@ -443,10 +374,7 @@ export function Game() {
               Yaniv <span className="text-[#f2c75c]">יניב</span>
             </h1>
             <p className="mt-1 hidden text-sm text-[#e7d7b8]/75 desk:block">
-              {gameById(game).made === "by hand"
-                ? "You against a neural net whose weights were written by hand, not trained."
-                : "You against a neural net that taught itself by playing millions of rounds against itself."}{" "}
-              {rulesSuffix() ? `Small game: ${HAND_SIZE} cards, Yaniv at ${YANIV_LIMIT}.` : null}
+              You against a neural net that taught itself by playing millions of rounds against itself.
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1.5 squat:gap-1 tiny:gap-1 short:order-3 squat:order-3 desk:gap-2">
@@ -483,7 +411,7 @@ export function Game() {
               <Layers aria-hidden="true" className="size-4" />
               <span className="narrow:hidden short:slim:hidden squat:hidden">Open cards</span>
             </button>
-            <InfoButton log={log} report={report} made={gameById(game).made} />
+            <InfoButton log={log} />
             <Button
               variant="outline"
               aria-label="New match"
@@ -718,7 +646,7 @@ export function Game() {
         {/* On a phone these live behind the Log button instead, so the table fits the screen. */}
         <aside className="hidden flex-col gap-3 desk:flex">
           <RoundLog log={log} />
-          <Dossier report={report} made={gameById(game).made} />
+          <Dossier />
         </aside>
       </div>
 
@@ -1002,95 +930,20 @@ function MatchSheet({ scores, onRestart }: { scores: [number, number]; onRestart
   );
 }
 
-function DossierBody({ report, made }: { report: Report | null; made?: string }) {
-  return report ? (
-    <div className="space-y-3 text-sm leading-relaxed text-[#f6edd9]/90">
-      {report.config?.copy_from && !report.self_play_iterations ? (
-        <p>
-          It learned by copying an earlier net that a search teacher had trained, over{" "}
-          {report.expert_decisions.toLocaleString()} decisions across {report.expert_rounds.toLocaleString()} rounds. It
-          reads the cards by rank only, since no rule here looks at suits, and that makes it play better than the net it
-          copied.
-        </p>
-      ) : report.recipe === "search" && report.self_play_iterations ? (
-        <p>
-          It first copied a card counter for {report.expert_decisions.toLocaleString()} decisions across{" "}
-          {report.expert_rounds.toLocaleString()} rounds. Then a search teacher took over: over{" "}
-          {report.self_play_iterations} passes it played {report.self_play_games.toLocaleString()} rounds against the counter, and
-          for each of {report.self_play_winning_decisions.toLocaleString()} decisions it imagined{" "}
-          {report.config?.search_samples ?? "dozens of"} possible deals, played every candidate move to the end of the round, and
-          kept the best. The net learned those moves, and each improved net became the next teacher.{" "}
-          {report.best_generation === 0
-            ? "No pass beat the copy on new games, so the net here is the copy itself."
-            : `The net here is from pass ${report.best_generation}.`}
-        </p>
-      ) : (report.recipe === "genetic" || report.recipe === "search") && !report.self_play_iterations ? (
-        <p>
-          It copied a card counter for {report.expert_decisions.toLocaleString()} decisions across{" "}
-          {report.expert_rounds.toLocaleString()} rounds of the current rules. It has not evolved past that copy yet, so it
-          plays about as well as the counter it learned from.
-        </p>
-      ) : report.recipe === "genetic" ? (
-        <p>
-          It first copied a card counter for {report.expert_decisions.toLocaleString()} decisions
-          across {report.expert_rounds.toLocaleString()} rounds. Then a population of {report.config?.population ?? "many"} networks
-          evolved for {report.self_play_iterations ?? 0} generations. Each generation every network played{" "}
-          {report.config?.fitness_rounds ?? "a few hundred"} rounds against the counter on the same deals, and the fittest were kept
-          or bred into the next generation by crossover and mutation.{" "}
-          {report.best_generation === 0
-            ? "No evolved champion beat the copy on new games, so the net here is the copy itself."
-            : `The net here is the champion of generation ${report.best_generation}.`}
-        </p>
-      ) : (
-        <p>
-          It first copied a card counter for {report.expert_decisions.toLocaleString()} decisions
-          across {report.expert_rounds.toLocaleString()} rounds, then played {report.self_play_games.toLocaleString()} games
-          against itself and that counter. Only the throws from rounds it won were kept
-          ({report.self_play_winning_decisions.toLocaleString()} of them).
-        </p>
-      )}
-      <p>
-        In direct matches it won {report.match_record_vs_benchmark.wins}, lost {report.match_record_vs_benchmark.losses},
-        and tied {report.match_record_vs_benchmark.ties}. Over the measured rounds it averages {report.round_record_vs_benchmark.hero_avg.toFixed(1)} points
-        to the counter&apos;s {report.round_record_vs_benchmark.villain_avg.toFixed(1)}. {Math.round(report.round_record_vs_benchmark.assaf_rate * 100)}% of its Yaniv calls are caught.
-      </p>
-      <p>
-        Against a player who only dumps the fattest set it wins {Math.round(report.round_win_rate_vs_greedy * 100)}% of rounds,
-        averaging {report.round_record_vs_greedy.hero_avg.toFixed(1)} points to {report.round_record_vs_greedy.villain_avg.toFixed(1)}.
-        Against random legal throws it wins {Math.round(report.round_win_rate_vs_random * 100)}%.
-        The counter it copied wins {Math.round(report.benchmark_vs_greedy.win_rate * 100)}% of those same dump-the-fat-set rounds.
-        {report.experts && report.experts > 1 && report.decider
-          ? `It is a learned decider (${report.decider.join(" → ")}) that weighs ${report.experts} nets of ${report.layers.join(" → ")}, so different nets can lead in different parts of a round.`
-          : `The network is ${report.layers.join(" → ")}.`} {report.seconds ? `The training run took ${Math.round(report.seconds / 60)} minutes.` : ""}
-      </p>
-    </div>
-  ) : made === "by hand" ? (
-    <p className="text-sm text-[#f6edd9]/80">
-      This net was not trained: every weight was written by hand, unit by unit, from what each unit should detect.
-    </p>
-  ) : made === "by self-play" ? (
-    <p className="text-sm text-[#f6edd9]/80">
-      This net first copied some moves of the hand-written net, then learned by playing millions of rounds against
-      itself. It remembers what you threw and drew, and it plays to win the match, not only the round.
-    </p>
-  ) : (
-    <p className="text-sm text-[#f6edd9]/80">The training notes are not in this build.</p>
-  );
-}
-
-function Dossier({ report, made }: { report: Report | null; made?: string }) {
+function Dossier() {
   return (
     <div className="rounded-2xl border border-[#f2c75c]/15 bg-[#1a140f]/80 p-4">
       <p className="text-xs font-semibold tracking-[0.18em] text-[#f2c75c] uppercase">How it learned</p>
-      <div className="mt-3">
-        <DossierBody report={report} made={made} />
-      </div>
+      <p className="mt-3 text-sm text-[#f6edd9]/80">
+        This net first copied some moves of an earlier net, then learned by playing millions of rounds against itself. It
+        remembers what you threw and drew, and it plays to win the match, not only the round.
+      </p>
     </div>
   );
 }
 
 /** Phones only: the round log and the training notes, in a sheet that slides up over the table. */
-function InfoButton({ log, report, made }: { log: LogLine[]; report: Report | null; made: string }) {
+function InfoButton({ log }: { log: LogLine[] }) {
   return (
     <Sheet>
       <SheetTrigger
@@ -1107,7 +960,7 @@ function InfoButton({ log, report, made }: { log: LogLine[]; report: Report | nu
         </SheetHeader>
         <div className="space-y-4 px-4">
           <RoundLog log={log} />
-          <Dossier report={report} made={made} />
+          <Dossier />
         </div>
       </SheetContent>
     </Sheet>
