@@ -104,7 +104,8 @@ export function OpenCardsWindow({
             <div>
               <h3 className="font-semibold text-[#8fd3ff]">What it is never told</h3>
               <p className="mt-1 text-[#f6edd9]/85">
-                Your hidden cards and the order of the deck. Turning this view on or off changes nothing for the net.
+                Your hidden cards and the order of the deck. When it looks ahead, it makes up hands and decks from the cards
+                it has not seen. Turning this view on or off changes nothing for the net.
               </p>
             </div>
           </section>

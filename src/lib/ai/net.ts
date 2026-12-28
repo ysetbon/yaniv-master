@@ -16,7 +16,9 @@ export type Net =
   | (Mlp & { kind: "mlp" })
   | { kind: "moe"; dims: number[]; gate: Mlp; experts: Mlp[] }
   /** The self-play net (training/deep): on/off inputs that include past turns, one score per move id (deep.ts). */
-  | (Mlp & { kind: "deep" });
+  | (Mlp & { kind: "deep"; win?: WinTable });
+/** The chance of winning the match, at (my score * 100 + their score) * 2 + (1 if I lead the next round). */
+export type WinTable = Float32Array;
 /** A net that scores moves one row at a time on the 125-number inputs. */
 export type RowNet = Exclude<Net, { kind: "deep" }>;
 
@@ -35,6 +37,8 @@ interface NetFile {
   layers?: LayerSpec[];
   gate?: { dims: number[]; layers: LayerSpec[] };
   experts?: { dims: number[]; layers: LayerSpec[] }[];
+  /** 20,000 chances as 16-bit whole numbers out of 65535 (WinTable). */
+  win?: string;
   meta?: Record<string, unknown>;
 }
 
@@ -75,7 +79,11 @@ export function netFromJson(payload: NetFile): Net {
       experts: payload.experts.map((expert) => mlpFromLayers(expert.dims, expert.layers)),
     };
   }
-  if (payload.kind === "deep") return { kind: "deep", ...mlpFromLayers(payload.dims, payload.layers) };
+  if (payload.kind === "deep") {
+    const win = payload.win ? Float32Array.from(new Uint16Array(decodeBytes(payload.win)), (x) => x / 65535) : undefined;
+    if (win && win.length !== 20000) throw new Error("the table of match chances has the wrong size");
+    return { kind: "deep", ...mlpFromLayers(payload.dims, payload.layers), win };
+  }
   return { kind: "mlp", ...mlpFromLayers(payload.dims, payload.layers) };
 }
 

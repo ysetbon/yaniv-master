@@ -51,6 +51,11 @@ const LAND = NEED + 56 * 11;
 const REST = LAND + 56;
 export const DEEP_INPUTS = REST + 56 * 11;
 
+/** Where each group of inputs starts, for look-ahead.ts. */
+export const DEEP = {
+  TURN_WIDTH, PAST_OPP, PAST_ME, HAND, MY_KNOWN, OPP_KNOWN, OPEN, POOL, OPP_THROWN, MY_THROWN, OPP_PAST, MY_PAST, SIZES, HIDDEN, PLY, STOCK, POINTS, KEEP, OPP_POINTS, SCORE, STEPS, NEAR, LEAD, FAR, NEED, LAND, REST,
+} as const;
+
 /** The inputs that are on. */
 export function deepFeatures(view: View): number[] {
   const on: number[] = [];
