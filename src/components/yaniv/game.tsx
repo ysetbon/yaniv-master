@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/sheet";
 import { DeckOrderButton, OpenCardsWindow, drawOrder } from "@/components/yaniv/open-cards";
 import { PlayingCard } from "@/components/yaniv/playing-card";
-import { chooseAction, describeAction } from "@/lib/ai/agent";
+import { decide, describeAction } from "@/lib/ai/agent";
 import { loadNet, type Net } from "@/lib/ai/net";
 import {
   ASSAF_PENALTY,
@@ -199,13 +199,23 @@ export function Game() {
   const canCall = !state.terminal && state.turn === 0 && points <= YANIV_LIMIT && hand.length > 0;
   const openCard = state.discard[state.discard.length - 1];
 
+  // The position on the table, and the one "Ask the net" is thinking about.
+  const current = useRef(state);
+  useEffect(() => {
+    current.current = state;
+  }, [state]);
+  const [asked, setAsked] = useState<State | null>(null);
+
   const aiTurn = Boolean(net) && !matchOver && !state.terminal && state.turn === 1 && state.ply < 48;
 
   useEffect(() => {
     if (!aiTurn || !net) return;
-    const timer = window.setTimeout(() => {
-      const view = makeView(state, 1);
-      const ranked = chooseAction(net, view);
+    let gone = false;
+    const view = makeView(state, 1);
+    // It thinks while the pause runs, and the pause keeps a quick answer from looking like no answer.
+    const pause = new Promise((resolve) => window.setTimeout(resolve, 720));
+    void Promise.all([decide(net, view, () => gone), pause]).then(([ranked]) => {
+      if (gone) return;
       const next = cloneState(state);
       if (!ranked.length) {
         resolveShowdown(next);
@@ -227,8 +237,10 @@ export function Game() {
       }
       setNoteIsHint(false);
       setMatch((current) => ({ ...current, state: next }));
-    }, 720);
-    return () => window.clearTimeout(timer);
+    });
+    return () => {
+      gone = true;
+    };
   }, [aiTurn, net, state]);
 
   function push(text: string) {
@@ -274,10 +286,13 @@ export function Game() {
     commit({ kind: "yaniv", discardMask: 0n, top: -1, draw: "none" }, `You call Yaniv on ${points}.`);
   }
 
-  function askNet() {
-    if (!net || state.turn !== 0 || state.terminal) return;
-    const ranked = chooseAction(net, humanView);
-    if (!ranked.length) return;
+  async function askNet() {
+    if (!net || state.turn !== 0 || state.terminal || asked === state) return;
+    setAsked(state);
+    // Only this position's answer counts: the player may throw before it comes.
+    const ranked = await decide(net, humanView, () => current.current !== state);
+    setAsked(null);
+    if (!ranked.length || current.current !== state) return;
     const best = ranked[0].action;
     if (best.kind === "yaniv") {
       setHintCards([]);
@@ -634,10 +649,10 @@ export function Game() {
               <Button
                 variant="ghost"
                 className="h-11 px-2 leading-tight whitespace-normal text-[#f6edd9] hover:bg-white/10 hover:text-[#f6edd9] short:h-10 short:text-[13px] squat:text-[13px] desk:h-12"
-                onClick={askNet}
-                disabled={aiTurn || state.turn !== 0}
+                onClick={() => void askNet()}
+                disabled={aiTurn || state.turn !== 0 || asked === state}
               >
-                Ask the net
+                {asked === state ? "Thinking…" : "Ask the net"}
               </Button>
             </div>
           </div>
@@ -936,7 +951,8 @@ function Dossier() {
       <p className="text-xs font-semibold tracking-[0.18em] text-[#f2c75c] uppercase">How it learned</p>
       <p className="mt-3 text-sm text-[#f6edd9]/80">
         This net first copied some moves of an earlier net, then learned by playing millions of rounds against itself. It
-        remembers what you threw and drew, and it plays to win the match, not only the round.
+        remembers what you threw and drew, and it plays to win the match, not only the round. Before a close move it
+        imagines hundreds of hands you may hold, judged by your throws, and plays its choices out on each.
       </p>
     </div>
   );

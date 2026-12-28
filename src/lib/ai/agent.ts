@@ -1,6 +1,7 @@
 import type { Net } from "./net";
 import { scoreActions } from "./net";
 import { rankDeep } from "./deep";
+import { lookAhead } from "./look-ahead";
 import {
   type Action,
   type View,
@@ -28,6 +29,14 @@ export function chooseAction(net: Net, view: View): ScoredAction[] {
   const ranked = actions.map((action, index) => ({ action, q: scores[index] }));
   ranked.sort((a, b) => b.q - a.q);
   return ranked;
+}
+
+/**
+ * The move for the game: every move, best first, after looking ahead if the net can. `stop` ends the search when its
+ * answer is no longer wanted.
+ */
+export async function decide(net: Net, view: View, stop?: () => boolean): Promise<ScoredAction[]> {
+  return net.kind === "deep" && net.win ? lookAhead(net, net.win, view, {}, stop) : chooseAction(net, view);
 }
 
 export function describeAction(view: View, action: Action, ranked: ScoredAction[]): string {

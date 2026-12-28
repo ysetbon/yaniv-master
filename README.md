@@ -17,6 +17,8 @@ The trained weights already live in `public/model`, so you can play without trai
 
 The game has one opponent, the self-play net (`public/model/yaniv-net-deep.json`, trained by `training/deep`). It learned by playing millions of rounds against itself, and it wins 62.75% (±0.7) of 20,000 matches against the hand-written contest net that the game used before (`training/yaniv/contest_fable.py`, results in `results/contest-fable.md`). The other nets stay in `public/model` for the training tools.
 
+Before a close move the net looks ahead (`src/lib/ai/look-ahead.ts`). It imagines up to 512 hands you may hold, weighed by how well they explain your throws and draws, plays its likely moves out on the same imagined deals, and leaves its first choice only when another move is clearly better for winning the match. It works from the same information as before: the real hidden cards never reach it. It stops after 1.5 seconds. With this it wins 52.0% (±1.3) of 6,000 matches against the same net without it. `training/deep/search.hpp` is the same player in C++, to measure it: `training/deep/build/eval look:DIR OPPONENT`.
+
 
 ## The earlier nets
 
