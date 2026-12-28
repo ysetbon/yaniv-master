@@ -395,22 +395,6 @@ export function Game() {
               {showTips ? <Eye aria-hidden="true" className="size-4" /> : <EyeOff aria-hidden="true" className="size-4" />}
               <span className="narrow:hidden short:slim:hidden squat:hidden">Tips</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setDeckOpen(true)}
-              aria-haspopup="dialog"
-              aria-label="Show the net's cards and the deck"
-              title="Show the net's cards and the deck"
-              className={
-                "inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-sm transition narrow:squat:w-8 narrow:squat:justify-center narrow:squat:px-0 tiny:w-8 tiny:justify-center tiny:px-0 desk:px-3 " +
-                (openCards
-                  ? "border-[#8fd3ff] bg-[#8fd3ff]/15 text-[#f6edd9]"
-                  : "border-[#f2c75c]/40 text-[#f6edd9]/80 hover:bg-white/10")
-              }
-            >
-              <Layers aria-hidden="true" className="size-4" />
-              <span className="narrow:hidden short:slim:hidden squat:hidden">Open cards</span>
-            </button>
             <InfoButton log={log} />
             <Button
               variant="outline"
@@ -432,14 +416,35 @@ export function Game() {
           aria-label="Table"
           className="felt relative flex min-h-0 flex-1 flex-col justify-between gap-2 overflow-hidden rounded-[1.25rem] border border-[#5a3a1f] px-2 py-3 shadow-[inset_0_0_90px_rgba(0,0,0,0.4),0_20px_50px_rgba(0,0,0,0.35)] short:grid short:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] short:gap-x-3 short:px-3 short:py-2 tab:px-4 desk:justify-start desk:gap-7 desk:rounded-[1.75rem] desk:px-8 desk:py-7"
         >
+          <button
+            type="button"
+            onClick={() => setDeckOpen(true)}
+            aria-haspopup="dialog"
+            aria-label="Show the net's cards and the deck"
+            title="Show the net's cards and the deck"
+            className={
+              "absolute top-2 left-2 z-10 inline-flex h-9 items-center gap-1.5 rounded-lg border bg-black/25 px-2.5 text-sm text-[#f6edd9] transition hover:bg-black/40 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none desk:top-4 desk:left-4 desk:px-3 " +
+              (openCards ? "border-[#8fd3ff]" : "border-[#f2c75c]/40")
+            }
+          >
+            <Layers aria-hidden="true" className="size-4" />
+            <span className="narrow:hidden short:hidden squat:hidden">Open cards</span>
+          </button>
           {/* Left on a sideways phone: the net and the piles. */}
           <div className="flex flex-1 flex-col justify-around gap-2 short:justify-evenly desk:flex-none desk:justify-start desk:gap-7">
             {/* The net */}
             <div className="flex flex-col items-center gap-1.5 squat:flex-row squat:justify-center squat:gap-3 desk:gap-2">
-              <div className="flex items-center gap-2 text-sm text-[#f6edd9] squat:flex-col squat:items-start squat:gap-0.5">
+              {/* On a short phone this label stands beside the cards: face up they push it under the Open cards button. */}
+              <div
+                className={
+                  "flex items-center gap-2 text-sm text-[#f6edd9] squat:flex-col squat:items-start squat:gap-0.5 " +
+                  (openCards ? "squat:pt-8 " : "") +
+                  (aiTurn ? "short:pl-6" : "")
+                }
+              >
                 <span className="text-[11px] font-semibold tracking-[0.18em] text-[#f2c75c] uppercase desk:text-xs">The net</span>
                 {showTips && (
-                  <span className="text-xs text-[#f6edd9]/70 desk:text-sm">
+                  <span className={"text-xs text-[#f6edd9]/70 desk:text-sm " + (aiTurn ? "short:hidden" : "")}>
                     {netCards} {netCards === 1 ? "card" : "cards"}
                   </span>
                 )}
